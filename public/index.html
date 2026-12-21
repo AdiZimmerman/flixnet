@@ -1,0 +1,414 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Flixnet</title>
+  <style>
+    :root {
+      --bg: #14161a;
+      --card: #1d2026;
+      --text: #e8e6e1;
+      --muted: #8d909a;
+      --accent: #e8b04a;
+      --line: #2a2e36;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; min-height: 100%; }
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: Georgia, "Times New Roman", serif;
+      line-height: 1.4;
+    }
+    a { color: inherit; }
+    a:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+    .hidden { display: none !important; }
+
+    header {
+      display: flex; align-items: baseline; gap: 18px;
+      padding: 20px 24px 8px;
+    }
+    header h1 { font-size: 1.4rem; font-weight: normal; margin: 0; }
+    #back { color: var(--muted); text-decoration: none; }
+    #back:hover { color: var(--text); }
+
+    /* Library */
+    #grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+      gap: 22px;
+      padding: 16px 24px 40px;
+      max-width: 1200px;
+    }
+    .card { text-decoration: none; display: block; }
+    .art {
+      aspect-ratio: 2 / 3;
+      background: var(--card);
+      border-radius: 2px;
+      overflow: hidden;
+      display: flex; align-items: flex-end;
+    }
+    .art img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .art span { padding: 14px; font-size: 1.25rem; line-height: 1.15; }
+    .card:hover .art { outline: 2px solid var(--accent); }
+    .card .title { margin-top: 8px; }
+    .card .meta { color: var(--muted); font-size: 0.9rem; }
+    .card .watching { color: var(--accent); }
+    #empty { padding: 24px; max-width: 520px; color: var(--muted); }
+    code { background: var(--card); padding: 1px 5px; border-radius: 2px; }
+
+    /* Player */
+    #player {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 320px;
+      gap: 16px;
+      padding: 8px 24px 24px;
+      max-width: 1500px;
+      margin: 0 auto;
+    }
+    .main { min-width: 0; }
+    .stage { position: relative; }
+    video { width: 100%; max-height: 80vh; background: #000; display: block; }
+    #join {
+      position: absolute; inset: 0;
+      display: flex; align-items: center; justify-content: center;
+      background: rgba(20, 22, 26, 0.88);
+    }
+    #join button {
+      font: inherit; font-size: 1.15rem;
+      padding: 12px 28px;
+      background: var(--accent); color: #1a1405;
+      border: 0; border-radius: 2px; cursor: pointer;
+    }
+    #status { color: var(--muted); font-size: 0.95rem; min-height: 1.3em; margin-top: 8px; }
+
+    /* Chat: stretches to the height of the video, the log scrolls inside it */
+    .chat { position: relative; background: var(--card); border-radius: 2px; min-height: 320px; }
+    .chat-inner { position: absolute; inset: 0; display: flex; flex-direction: column; }
+    #me { padding: 10px 14px; color: var(--muted); font-size: 0.9rem; border-bottom: 1px solid var(--line); }
+    #log {
+      flex: 1; min-height: 0; overflow-y: auto;
+      padding: 10px 14px;
+      display: flex; flex-direction: column; gap: 6px;
+    }
+    .msg { overflow-wrap: anywhere; font-size: 0.95rem; }
+    .msg .who { font-weight: bold; margin-right: 6px; }
+    .sys { color: var(--muted); font-style: italic; font-size: 0.85rem; }
+    #chatForm { display: flex; gap: 8px; padding: 10px; border-top: 1px solid var(--line); }
+    #chatInput {
+      flex: 1; min-width: 0;
+      font: inherit; font-size: 0.95rem;
+      background: var(--bg); color: var(--text);
+      border: 1px solid var(--line); border-radius: 2px;
+      padding: 8px 10px;
+    }
+    #chatForm button {
+      font: inherit;
+      background: var(--accent); color: #1a1405;
+      border: 0; border-radius: 2px;
+      padding: 0 14px; cursor: pointer;
+    }
+    @media (max-width: 900px) {
+      #player { grid-template-columns: 1fr; padding: 8px 12px 24px; }
+      .chat { height: 360px; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <a id="back" href="#" class="hidden">Library</a>
+    <h1 id="heading">Flixnet</h1>
+  </header>
+
+  <section id="library">
+    <div id="grid"></div>
+    <p id="empty" class="hidden">
+      No movies yet. Add a folder to <code>library/</code> with an
+      <code>.mp4</code> inside, for example <code>library/my-movie/movie.mp4</code>.
+    </p>
+  </section>
+
+  <section id="player" class="hidden">
+    <div class="main">
+      <div class="stage">
+        <video id="v" controls playsinline preload="auto"></video>
+        <div id="join"><button id="joinBtn">Start watching</button></div>
+      </div>
+      <div id="status"></div>
+    </div>
+    <aside class="chat" aria-label="Chat">
+      <div class="chat-inner">
+        <div id="me">Connecting…</div>
+        <div id="log" aria-live="polite"></div>
+        <form id="chatForm" autocomplete="off">
+          <input id="chatInput" type="text" maxlength="500" placeholder="Say something" aria-label="Message">
+          <button type="submit">Send</button>
+        </form>
+      </div>
+    </aside>
+  </section>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script>
+    // Name and color are kept per browser tab, so a reload keeps them but a second tab gets its own.
+    let me = null;
+    try { me = JSON.parse(sessionStorage.getItem('identity')); } catch {}
+    const socket = io({ auth: me || {} });
+    const $ = (id) => document.getElementById(id);
+    const v = $('v');
+
+    let movies = [];
+    let presence = {};
+    let open = null;       // the movie currently open in the player
+    let joined = false;    // has this person clicked "Start watching"?
+    let applying = false;  // true while applying a remote change, so we don't echo it back
+    let latest = null;     // latest room state from the server
+    let pendingSeek = false; // true while a seek we caused ourselves is still in flight
+
+    // ---------- Library ----------
+    async function loadMovies() {
+      try {
+        const res = await fetch('/api/movies');
+        movies = await res.json();
+      } catch { movies = []; }
+    }
+
+    function renderLibrary() {
+      const grid = $('grid');
+      grid.replaceChildren();
+      $('empty').classList.toggle('hidden', movies.length > 0);
+
+      for (const m of movies) {
+        const a = document.createElement('a');
+        a.className = 'card';
+        a.href = '#' + encodeURIComponent(m.id);
+        a.dataset.id = m.id;
+
+        const art = document.createElement('div');
+        art.className = 'art';
+        if (m.poster) {
+          const img = document.createElement('img');
+          img.src = m.poster;
+          img.alt = '';
+          img.loading = 'lazy';
+          art.append(img);
+        } else {
+          const t = document.createElement('span');
+          t.textContent = m.title;
+          art.append(t);
+        }
+
+        const title = document.createElement('div');
+        title.className = 'title';
+        title.textContent = m.title;
+
+        const meta = document.createElement('div');
+        meta.className = 'meta';
+        const year = document.createElement('span');
+        year.textContent = m.year || '';
+        const watching = document.createElement('span');
+        watching.className = 'watching';
+        meta.append(year, watching);
+
+        a.append(art, title, meta);
+        grid.append(a);
+      }
+      renderPresence();
+    }
+
+    function renderPresence() {
+      for (const card of document.querySelectorAll('.card')) {
+        const n = presence[card.dataset.id] || 0;
+        const w = card.querySelector('.watching');
+        const hasYear = card.querySelector('.meta span').textContent !== '';
+        w.textContent = n ? (hasYear ? ' · ' : '') + n + ' watching' : '';
+      }
+    }
+
+    // ---------- Player ----------
+    function unload() {
+      joined = false; // set first, so the pause below isn't sent to anyone
+      v.pause();
+      v.removeAttribute('src');
+      v.querySelectorAll('track').forEach((t) => t.remove());
+      v.load();
+      latest = null;
+      open = null;
+      clearChat();
+    }
+
+    function load(movie) {
+      open = movie;
+      joined = true; // synced from the start; the overlay only appears if the browser blocks playback
+      pendingSeek = false;
+      latest = null;
+      v.src = movie.video;
+
+      const preferred = Math.max(0, movie.subs.findIndex((s) => s.code === 'en'));
+      movie.subs.forEach((s, i) => {
+        const t = document.createElement('track');
+        t.kind = 'subtitles';
+        t.src = s.url;
+        t.label = s.label;
+        t.srclang = s.code;
+        if (i === preferred) t.default = true;
+        v.append(t);
+      });
+
+      $('heading').textContent = movie.title;
+      $('join').classList.add('hidden');
+      $('status').textContent = '';
+      clearChat();
+      socket.emit('join', movie.id);
+      renderPresence();
+    }
+
+    function apply(s) {
+      applying = true;
+      if (Math.abs(v.currentTime - s.time) > 1) {
+        v.currentTime = s.time;
+        // The seeked event can arrive late if the video is still loading, so
+        // it is ignored once it fires rather than only for a fixed time.
+        pendingSeek = true;
+        setTimeout(() => { pendingSeek = false; }, 10000);
+      }
+      if (s.playing && v.paused) {
+        // Browsers refuse to start playback until the person has clicked the page.
+        // When that happens, ask for the click.
+        v.play().catch(() => $('join').classList.remove('hidden'));
+      }
+      if (!s.playing && !v.paused) v.pause();
+      setTimeout(() => { applying = false; }, 500);
+    }
+
+    function send(action) {
+      if (!joined || applying) return;
+      socket.emit('control', { action, time: v.currentTime });
+    }
+
+    v.addEventListener('play', () => send('play'));
+    v.addEventListener('pause', () => send('pause'));
+    v.addEventListener('seeked', () => {
+      if (pendingSeek) { pendingSeek = false; return; }
+      send('seek');
+    });
+    // Once the first frame is ready, catch up to the room's real position.
+    v.addEventListener('loadeddata', () => { if (joined) socket.emit('sync'); });
+
+    // Fallback only: shown when the browser blocked playback. This click unlocks it.
+    $('joinBtn').addEventListener('click', () => {
+      $('join').classList.add('hidden');
+      if (latest && latest.playing) {
+        applying = true; // this play() is not the person's own action, so don't broadcast it
+        v.play().catch(() => {});
+        setTimeout(() => { applying = false; }, 500);
+      }
+      socket.emit('sync'); // fetch the room's current position
+    });
+
+    // Drift correction: ask the server for the true position every 5 seconds.
+    setInterval(() => { if (joined && !v.paused) socket.emit('sync'); }, 5000);
+
+    socket.on('state', (s) => {
+      latest = s;
+      if (joined) apply(s);
+    });
+    socket.on('presence', (p) => { presence = p; renderPresence(); });
+    socket.on('missing', () => { location.hash = ''; });
+    socket.on('connect', () => {
+      $('status').textContent = '';
+      if (open) socket.emit('join', open.id); // rejoin after a dropped connection
+    });
+    socket.on('disconnect', () => { if (open) $('status').textContent = 'Disconnected. Reconnecting…'; });
+
+    // ---------- Chat ----------
+    const log = $('log');
+
+    function clearChat() { log.replaceChildren(); }
+
+    function addLine(node) {
+      const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
+      log.append(node);
+      if (atBottom) log.scrollTop = log.scrollHeight;
+    }
+
+    function addMessage(m) {
+      const line = document.createElement('div');
+      line.className = 'msg';
+      const who = document.createElement('span');
+      who.className = 'who';
+      who.style.color = m.color;
+      who.textContent = m.name;
+      const text = document.createElement('span');
+      text.textContent = m.text;
+      line.append(who, text);
+      addLine(line);
+    }
+
+    function addSystem(text) {
+      const line = document.createElement('div');
+      line.className = 'sys';
+      line.textContent = text;
+      addLine(line);
+    }
+
+    function showMe() {
+      const el = $('me');
+      const name = document.createElement('b');
+      name.textContent = me.name;
+      name.style.color = me.color;
+      el.replaceChildren('You are ', name);
+    }
+
+    socket.on('identity', (identity) => {
+      me = identity;
+      socket.auth = identity; // used again if the connection drops and reconnects
+      try { sessionStorage.setItem('identity', JSON.stringify(identity)); } catch {}
+      showMe();
+    });
+    socket.on('chat', addMessage);
+    socket.on('system', addSystem);
+    socket.on('history', (list) => { clearChat(); list.forEach(addMessage); log.scrollTop = log.scrollHeight; });
+
+    $('chatForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const text = $('chatInput').value.trim();
+      if (!text) return;
+      socket.emit('chat', text);
+      $('chatInput').value = '';
+    });
+
+    // ---------- Routing: #movie-folder-name opens a movie, empty hash shows the library ----------
+    async function route() {
+      const id = decodeURIComponent(location.hash.slice(1));
+
+      if (!id) {
+        if (open) { socket.emit('leave'); unload(); }
+        $('player').classList.add('hidden');
+        $('library').classList.remove('hidden');
+        $('back').classList.add('hidden');
+        $('heading').textContent = 'Flixnet';
+        await loadMovies();
+        renderLibrary();
+        return;
+      }
+
+      if (open && open.id === id) return;
+      if (open) { socket.emit('leave'); unload(); }
+
+      await loadMovies();
+      const movie = movies.find((m) => m.id === id);
+      if (!movie) { location.hash = ''; return; }
+
+      $('library').classList.add('hidden');
+      $('player').classList.remove('hidden');
+      $('back').classList.remove('hidden');
+      load(movie);
+    }
+
+    window.addEventListener('hashchange', route);
+    route();
+  </script>
+</body>
+</html>

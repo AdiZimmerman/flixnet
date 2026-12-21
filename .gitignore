@@ -1,0 +1,10 @@
+.DS_Store
+
+# deps
+node_modules/
+
+# Ignore everything inside library
+library/*
+
+# Un-ignore the test
+!library/test/
