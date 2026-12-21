@@ -123,7 +123,15 @@ function presence() {
   return out;
 }
 
+function leaveVoice(socket) {
+  const id = socket.data.voiceMovie;
+  if (!id) return;
+  socket.to(roomName(id)).emit('voice:peer-left', { peerId: socket.id });
+  socket.data.voiceMovie = null;
+}
+
 function leaveRoom(socket) {
+  leaveVoice(socket);
   const id = socket.data.movie;
   if (!id) return;
   socket.leave(roomName(id));
@@ -159,6 +167,44 @@ io.on('connection', (socket) => {
   });
 
   socket.on('leave', () => leaveRoom(socket));
+
+  socket.on('set-name', (value) => {
+    if (typeof value !== 'string') return;
+    const name = value.trim().replace(/[<>\\u0000-\\u001f]/g, '').slice(0, 30);
+    if (!name) return;
+    socket.data.name = name;
+    socket.emit('identity', { name, color: socket.data.color });
+    if (socket.data.movie) {
+      socket.to(roomName(socket.data.movie)).emit('system', `${name} is now known as ${name}`);
+    }
+  });
+
+  // WebRTC uses a lightweight, room-scoped signaling relay. Audio never
+  // passes through this server; peers exchange SDP/ICE and stream directly.
+  socket.on('voice:join', () => {
+    const id = socket.data.movie;
+    if (!id) return;
+    if (socket.data.voiceMovie === id) return;
+    leaveVoice(socket);
+    socket.data.voiceMovie = id;
+    const members = io.sockets.adapter.rooms.get(roomName(id)) || new Set();
+    for (const peerId of members) {
+      if (peerId !== socket.id && io.sockets.sockets.get(peerId)?.data.voiceMovie === id) {
+        socket.emit('voice:peer', { peerId });
+      }
+    }
+    socket.to(roomName(id)).emit('voice:peer-joined', { peerId: socket.id });
+  });
+
+  socket.on('voice:signal', ({ to, signal } = {}) => {
+    const id = socket.data.voiceMovie;
+    if (!id || typeof to !== 'string' || !signal || typeof signal !== 'object') return;
+    const peer = io.sockets.sockets.get(to);
+    if (!peer || peer.data.voiceMovie !== id || peer.data.movie !== id) return;
+    io.to(to).emit('voice:signal', { from: socket.id, signal });
+  });
+
+  socket.on('voice:leave', () => leaveVoice(socket));
 
   socket.on('control', ({ action, time } = {}) => {
     const id = socket.data.movie;
